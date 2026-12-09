@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "com.github.ViviMusicGroup"
-version = "1.1.15-beta9"
+version = "1.0.0"
 
 android {
     namespace = "com.vivimusic.tubex"
@@ -53,7 +53,7 @@ afterEvaluate {
         publications {
             register<MavenPublication>("release") {
                 groupId = "com.github.ViviMusicGroup"
-                artifactId = "tube"
+                artifactId = "tubex"
                 version = project.version.toString()
                 from(components["release"])
             }
