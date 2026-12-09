@@ -9,14 +9,14 @@
   </p>
 
   <p>
-    <a href="https://github.com/ViviMusicGroup/tube/tree/main">
-      <img src="https://img.shields.io/badge/stable%20(main)-v1.1.14-22c55e?style=for-the-badge&labelColor=152671" alt="Stable (main)" />
+    <a href="https://github.com/ViviMusicGroup/tubex/tree/main">
+      <img src="https://img.shields.io/badge/stable%20(main)-v1.0.0-22c55e?style=for-the-badge&labelColor=152671" alt="Stable (main)" />
     </a>
-    <a href="https://github.com/ViviMusicGroup/tube/tree/beta">
-      <img src="https://img.shields.io/badge/beta-v1.1.15--beta3-f59e0b?style=for-the-badge&labelColor=152671" alt="Beta" />
+    <a href="https://github.com/ViviMusicGroup/tubex/tree/beta">
+      <img src="https://img.shields.io/badge/beta-v1.0.0-f59e0b?style=for-the-badge&labelColor=152671" alt="Beta" />
     </a>
-    <a href="https://jitpack.io/#ViviMusicGroup/tube">
-      <img src="https://img.shields.io/jitpack/version/com.github.ViviMusicGroup/tube?style=for-the-badge&color=5669bd&labelColor=152671" alt="JitPack" />
+    <a href="https://jitpack.io/#ViviMusicGroup/tubex">
+      <img src="https://img.shields.io/jitpack/version/com.github.ViviMusicGroup/tubex?style=for-the-badge&color=5669bd&labelColor=152671" alt="JitPack" />
     </a>
     <a href="LICENSE">
       <img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=for-the-badge&color=afbeff&labelColor=152671" alt="GPL-3.0" />
@@ -44,10 +44,10 @@ repositories {
 // build.gradle.kts
 dependencies {
     // Stable (main branch)
-    implementation("com.github.ViviMusicGroup:tube:v1.1.14")
+    implementation("com.github.ViviMusicGroup:tubex:v1.0.0")
 
     // Beta (beta branch)
-    // implementation("com.github.ViviMusicGroup:tube:v1.1.15-beta3")
+    // implementation("com.github.ViviMusicGroup:tubex:v1.0.0")
 }
 ```
 
