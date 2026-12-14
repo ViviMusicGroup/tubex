@@ -13,7 +13,7 @@
       <img src="https://img.shields.io/badge/stable%20(main)-v1.0.0-22c55e?style=for-the-badge&labelColor=152671" alt="Stable (main)" />
     </a>
     <a href="https://github.com/ViviMusicGroup/tubex/tree/beta">
-      <img src="https://img.shields.io/badge/beta-v1.0.0-f59e0b?style=for-the-badge&labelColor=152671" alt="Beta" />
+      <img src="https://img.shields.io/badge/beta-v1.1.0--beta1-f59e0b?style=for-the-badge&labelColor=152671" alt="Beta" />
     </a>
     <a href="https://jitpack.io/#ViviMusicGroup/tubex">
       <img src="https://img.shields.io/jitpack/version/com.github.ViviMusicGroup/tubex?style=for-the-badge&color=5669bd&labelColor=152671" alt="JitPack" />
@@ -47,7 +47,7 @@ dependencies {
     implementation("com.github.ViviMusicGroup:tubex:v1.0.0")
 
     // Beta (beta branch)
-    // implementation("com.github.ViviMusicGroup:tubex:v1.0.0")
+    // implementation("com.github.ViviMusicGroup:tubex:v1.1.0-beta1")
 }
 ```
 
