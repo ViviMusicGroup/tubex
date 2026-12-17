@@ -43,7 +43,6 @@ data class ContentHints(
     val allowSabr: Boolean = false,
     val allowBoundedRange: Boolean = true,
     val isPremium: Boolean = false,
-    val includeVideo: Boolean = false,
 ) {
     fun withStreamCapabilities(
         allowHls: Boolean = this.allowHls,
@@ -52,8 +51,6 @@ data class ContentHints(
     ) = copy(allowHls = allowHls, allowSabr = allowSabr, allowBoundedRange = allowBoundedRange)
 
     fun withPremium(isPremium: Boolean) = copy(isPremium = isPremium)
-
-    fun withVideo(includeVideo: Boolean = true) = copy(includeVideo = includeVideo)
 }
 
 data class PoTokenResult(
@@ -102,21 +99,7 @@ data class ExtractedStream(
     val rangeChunkSizeBytes: Long = 0L,
     val useRangeChunks: Boolean = false,
     val sabrBootstrap: Any? = null,
-    val videoFormats: List<VideoFormat> = emptyList(),
 ) {
-    data class VideoFormat(
-        val itag: Int,
-        val url: String,
-        val mimeType: String?,
-        val codecs: String?,
-        val bitrate: Int?,
-        val width: Int?,
-        val height: Int?,
-        val fps: Int?,
-        val qualityLabel: String?,
-        val contentLengthBytes: Long?,
-    )
-
     data class MediaMetadata(
         val title: String?,
         val author: String?,
@@ -180,7 +163,7 @@ class InnerTubeExtractor(
         val isLoggedIn = !innerTube.cookie.isNullOrBlank()
         healthTracker.syncSession(innerTube.cookie, innerTube.visitorData)
 
-        val cacheKey = "$videoId|${audioQuality.name}|${hints.isPremium}|${hints.playbackClientOverrideId.orEmpty()}|${hints.allowBoundedRange}|${hints.includeVideo}"
+        val cacheKey = "$videoId|${audioQuality.name}|${hints.isPremium}|${hints.playbackClientOverrideId.orEmpty()}|${hints.allowBoundedRange}"
         streamCache.get(cacheKey)?.let { cached ->
             val remainingMs = (cached.expiresAt?.toEpochMilliseconds() ?: 0L) - System.currentTimeMillis()
             if (remainingMs > 60_000L && cached.clientName !in excludedClients) {
@@ -288,21 +271,29 @@ class InnerTubeExtractor(
                     continue
                 }
 
-                val finalUrl = resolveFormatUrl(format, client, videoId, poToken)
-                if (finalUrl.isNullOrBlank()) {
+                val rawUrl = format.url?.takeIf { it.isNotBlank() }
+                    ?: (format.signatureCipher ?: format.cipher)?.let {
+                        CipherDeobfuscator.deobfuscateStreamUrl(it, videoId)
+                    }
+                if (rawUrl.isNullOrBlank()) {
                     lastReason = StreamResolveException.Reason.NO_FORMATS
                     healthTracker.recordFailure(client)
                     lastError = IllegalStateException("${client.clientName}: could not resolve URL")
                     continue
                 }
 
-                val videoFormats = if (hints.includeVideo) {
-                    extractVideoFormats(response.streamingData, client, videoId, poToken)
+                var finalUrl = if (client.useSignatureTimestamp || client.useWebPoTokens || N_PARAM_REGEX.containsMatchIn(rawUrl)) {
+                    CipherDeobfuscator.transformNParamInUrl(rawUrl)
                 } else {
-                    emptyList()
+                    rawUrl
+                }
+                val streamingPot = poToken?.streamingDataToken
+                if (client.useWebPoTokens && !streamingPot.isNullOrBlank() && "pot=" !in finalUrl) {
+                    val sep = if ('?' in finalUrl) '&' else '?'
+                    finalUrl = "$finalUrl${sep}pot=${URLEncoder.encode(streamingPot, "UTF-8")}"
                 }
 
-                val stream = response.toExtractedStream(videoId, format, finalUrl, client, hints.allowBoundedRange, videoFormats)
+                val stream = response.toExtractedStream(videoId, format, finalUrl, client, hints.allowBoundedRange)
                 if (healthTracker.isProvenHealthy(client) ||
                     TubeXHttpClient.probeStreamUrl(finalUrl, client.userAgent, format.contentLength)
                 ) {
@@ -393,68 +384,12 @@ class InnerTubeExtractor(
             (format.audioSampleRate ?: 0).coerceIn(0, 48_000) / 10
     }
 
-    private suspend fun resolveFormatUrl(
-        format: TubeXPlayerResponse.StreamingData.Format,
-        client: TubeXClient,
-        videoId: String,
-        poToken: PoTokenResult?,
-    ): String? {
-        val rawUrl = format.url?.takeIf { it.isNotBlank() }
-            ?: (format.signatureCipher ?: format.cipher)?.let {
-                CipherDeobfuscator.deobfuscateStreamUrl(it, videoId)
-            }
-        if (rawUrl.isNullOrBlank()) return null
-
-        var finalUrl = if (client.useSignatureTimestamp || client.useWebPoTokens || N_PARAM_REGEX.containsMatchIn(rawUrl)) {
-            CipherDeobfuscator.transformNParamInUrl(rawUrl)
-        } else {
-            rawUrl
-        }
-        val streamingPot = poToken?.streamingDataToken
-        if (client.useWebPoTokens && !streamingPot.isNullOrBlank() && "pot=" !in finalUrl) {
-            val sep = if ('?' in finalUrl) '&' else '?'
-            finalUrl = "$finalUrl${sep}pot=${URLEncoder.encode(streamingPot, "UTF-8")}"
-        }
-        return finalUrl
-    }
-
-    private suspend fun extractVideoFormats(
-        streamingData: TubeXPlayerResponse.StreamingData?,
-        client: TubeXClient,
-        videoId: String,
-        poToken: PoTokenResult?,
-    ): List<ExtractedStream.VideoFormat> {
-        if (streamingData == null) return emptyList()
-        val candidates = streamingData.adaptiveFormats.filter {
-            !it.isAudio &&
-                it.mimeType.startsWith("video/", ignoreCase = true) &&
-                (!it.url.isNullOrBlank() || !it.signatureCipher.isNullOrBlank() || !it.cipher.isNullOrBlank())
-        }.sortedWith(compareByDescending<TubeXPlayerResponse.StreamingData.Format> { it.height ?: 0 }.thenByDescending { it.bitrate })
-
-        return candidates.mapNotNull { fmt ->
-            val resolvedUrl = resolveFormatUrl(fmt, client, videoId, poToken) ?: return@mapNotNull null
-            ExtractedStream.VideoFormat(
-                itag = fmt.itag,
-                url = resolvedUrl,
-                mimeType = fmt.mimeType.substringBefore(";").trim().ifBlank { null },
-                codecs = Regex("""codecs="([^"]+)"""").find(fmt.mimeType)?.groupValues?.getOrNull(1),
-                bitrate = fmt.bitrate,
-                width = fmt.width,
-                height = fmt.height,
-                fps = fmt.fps,
-                qualityLabel = fmt.qualityLabel,
-                contentLengthBytes = fmt.contentLength,
-            )
-        }
-    }
-
     private fun TubeXPlayerResponse.toExtractedStream(
         videoId: String,
         format: TubeXPlayerResponse.StreamingData.Format,
         audioUrl: String,
         client: TubeXClient,
         allowBoundedRange: Boolean,
-        videoFormats: List<ExtractedStream.VideoFormat> = emptyList(),
     ): ExtractedStream {
         val mimeBase = format.mimeType.substringBefore(";").trim().ifBlank { null }
         val codecs = Regex("""codecs="([^"]+)"""").find(format.mimeType)?.groupValues?.getOrNull(1)
@@ -476,7 +411,6 @@ class InnerTubeExtractor(
             requireBoundedRange = allowBoundedRange,
             rangeChunkSizeBytes = if (allowBoundedRange) 512L * 1024L else 0L,
             useRangeChunks = allowBoundedRange,
-            videoFormats = videoFormats,
             mediaMetadata = videoDetails?.let { vd ->
                 ExtractedStream.MediaMetadata(
                     title = vd.title,
