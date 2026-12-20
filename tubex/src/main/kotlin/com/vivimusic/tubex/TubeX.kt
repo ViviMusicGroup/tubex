@@ -132,6 +132,37 @@ object TubeX {
             Result.failure(error)
         }
 
+    suspend fun resolveVideoStream(
+        videoId: String,
+        playlistId: String? = null,
+        maxHeight: Int = 720,
+        contentHints: ContentHints = ContentHints(),
+    ): Result<PlaybackData> =
+        try {
+            val isLoggedIn = !cookie.isNullOrBlank()
+            val excluded = failedStreamClients(videoId) + disabledStreamClients + "WEB_REMIX"
+            val clients = TubeXClient.resolveClients(contentHints).filter { client ->
+                client.clientName !in excluded && !(client.loginRequired && !isLoggedIn)
+            }
+            val playbackData = extractFromClients(
+                videoId = videoId,
+                playlistId = playlistId,
+                clients = clients,
+                quality = StreamQuality.HIGH,
+                isMetered = false,
+                isVideo = true,
+                maxVideoHeight = maxHeight,
+            )
+            Result.success(playbackData)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: StreamResolveException) {
+            val cause = error.cause
+            Result.failure(if (error.reason == StreamResolveException.Reason.NETWORK && cause != null) cause else error)
+        } catch (error: Exception) {
+            Result.failure(error)
+        }
+
     private suspend fun extractFromClients(
         videoId: String,
         playlistId: String?,
@@ -139,6 +170,8 @@ object TubeX {
         quality: StreamQuality,
         isMetered: Boolean,
         preferHighestAudio: Boolean = false,
+        isVideo: Boolean = false,
+        maxVideoHeight: Int = 720,
     ): PlaybackData {
         if (clients.isEmpty()) {
             throw StreamResolveException("No eligible clients for $videoId", StreamResolveException.Reason.UNPLAYABLE)
@@ -173,10 +206,14 @@ object TubeX {
                     continue
                 }
 
-                val format = selectAudioFormat(response.streamingData, quality, isMetered, preferHighestAudio)
+                val format = if (isVideo) {
+                    selectVideoFormat(response.streamingData, maxVideoHeight)
+                } else {
+                    selectAudioFormat(response.streamingData, quality, isMetered, preferHighestAudio)
+                }
                 if (format == null) {
                     lastReason = StreamResolveException.Reason.NO_FORMATS
-                    lastError = IllegalStateException("${client.clientName}: no audio formats")
+                    lastError = IllegalStateException("${client.clientName}: no ${if (isVideo) "video" else "audio"} formats")
                     continue
                 }
 
@@ -252,6 +289,24 @@ object TubeX {
                 formats.maxByOrNull { it.bitrate }
             }
         }
+    }
+
+    private fun selectVideoFormat(
+        streamingData: TubeXPlayerResponse.StreamingData?,
+        maxHeight: Int,
+    ): TubeXPlayerResponse.StreamingData.Format? {
+        if (streamingData == null) return null
+        val videoFormats = (streamingData.adaptiveFormats + streamingData.formats.orEmpty())
+            .filter { !it.isAudio && it.mimeType.startsWith("video/") && hasPlayableSource(it) }
+        if (videoFormats.isEmpty()) return null
+
+        val capped = videoFormats.filter { (it.height ?: Int.MAX_VALUE) <= maxHeight }
+        return capped.filter { it.mimeType.contains("video/mp4") && it.mimeType.contains("avc1") }
+            .maxWithOrNull(compareBy({ it.height ?: 0 }, { it.bitrate }))
+            ?: capped.filter { it.mimeType.contains("video/mp4") }
+                .maxWithOrNull(compareBy({ it.height ?: 0 }, { it.bitrate }))
+            ?: capped.maxWithOrNull(compareBy({ it.height ?: 0 }, { it.bitrate }))
+            ?: videoFormats.minByOrNull { it.height ?: Int.MAX_VALUE }
     }
 
     private fun hasPlayableSource(format: TubeXPlayerResponse.StreamingData.Format): Boolean =
